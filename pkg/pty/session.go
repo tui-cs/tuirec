@@ -97,15 +97,9 @@ var kittyHostVars = map[string]bool{
 	"GHOSTTY_BIN_DIR":        true,
 }
 
-// advertiseKittyGraphicsEnv presents a deterministic Kitty graphics-capable
-// identity to the recorded app. Apps detect Kitty graphics-protocol support
-// purely from the environment (e.g. Terminal.Gui's KittyGraphicsSupportDetector
-// keys off KITTY_WINDOW_ID, never a query/response), so tuirec strips the host's
-// own Kitty/Ghostty identity vars and sets a single deterministic
-// KITTY_WINDOW_ID. The app then prefers Kitty graphics, which the agg replay
-// pipeline renders (agg >= v1.11.0-sixel, built on the Kitty-capable avt fork).
-// Stripping the host vars first keeps the advertised identity deterministic
-// regardless of which terminal tuirec is recorded from.
+// advertiseKittyGraphicsEnv presents a deterministic Kitty identity for apps
+// that use environment markers to detect graphics support. The recording
+// pipeline also answers in-band Kitty graphics probes.
 func advertiseKittyGraphicsEnv(env []string) []string {
 	filtered := env[:0]
 	for _, entry := range env {
