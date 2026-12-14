@@ -6,10 +6,8 @@ import (
 	"sync"
 )
 
-// sixelInterceptor wraps a PTY reader, scanning output for the terminal queries
-// a sixel-capable terminal must answer for an app to emit sixel: DA1 (sixel
-// capability) and the window/cell geometry reports (so the app can size the
-// raster and lay out its UI). Responses are written back to the PTY input.
+// sixelInterceptor answers graphics capability and geometry queries in PTY
+// output. Replies are sent to the PTY input in the order of the queries.
 //
 // The reported cell size must match the cell size agg renders at, or the app
 // scales its sixel raster to the wrong number of pixels and the image overflows
@@ -63,10 +61,8 @@ func (s *sixelInterceptor) Read(p []byte) (int, error) {
 // 4 mid-list, as real terminals do, makes detection robust.
 var da1Response = []byte("\x1b[?62;4;6;22c")
 
-// scan looks for DA1 query sequences in output data.
-// Sequences recognized:
-//   - \x1b[c     — DA1 request (no parameter)
-//   - \x1b[0c    — DA1 request (explicit parameter 0)
+// scan handles Kitty graphics and CSI queries in the same pass because an app
+// can use the DA1 reply as the deadline for receiving its Kitty probe reply.
 func (s *sixelInterceptor) scan(data []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -87,6 +83,16 @@ func (s *sixelInterceptor) scan(data []byte) {
 			// Possible partial escape at end of buffer.
 			s.buf = append([]byte{}, remaining...)
 			return
+		}
+
+		if remaining[1] == '_' && remaining[2] == 'G' {
+			consumed := s.scanKittyGraphics(remaining)
+			if consumed == 0 {
+				s.buf = append([]byte{}, remaining...)
+				return
+			}
+			i += consumed - 1
+			continue
 		}
 
 		if remaining[1] != '[' {

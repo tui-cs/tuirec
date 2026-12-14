@@ -11,6 +11,7 @@ jobs:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         go-version: ["1.22"]
@@ -20,7 +21,8 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version: ${{ matrix.go-version }}
+          # Recent macOS runners require Mach-O UUIDs on test executables.
+          go-version: ${{ runner.os == 'macOS' && '1.26' || matrix.go-version }}
 
       - name: Build
         run: go build ./...
@@ -50,6 +52,7 @@ jobs:
     name: Integration (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
@@ -57,7 +60,7 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.22"
+          go-version: ${{ runner.os == 'macOS' && '1.26' || '1.22' }}
 
       - name: Install agg
         run: |
@@ -83,6 +86,47 @@ jobs:
             -OutFile "$env:RUNNER_TEMP\agg\agg.exe"
           Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\agg"
         if: runner.os == 'Windows'
+
+      - name: Set up .NET for Mandelbrot
+        if: runner.os == 'Linux'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+
+      - name: Build Mandelbrot test fixtures
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TERMINAL_GUI_REVISION: 59c041868d31c5bba9980b8aea48631f235356f2
+          TUIREC_BASELINE_REVISION: 232bc8ebbcc6c127e136ff364ef8a56fe9965403
+        run: |
+          fixtures="$RUNNER_TEMP/mandelbrot"
+          mkdir -p "$fixtures"
+          git init -q "$fixtures/Terminal.Gui"
+          git -C "$fixtures/Terminal.Gui" fetch --depth=1 https://github.com/tui-cs/Terminal.Gui.git "$TERMINAL_GUI_REVISION"
+          git -C "$fixtures/Terminal.Gui" checkout --detach FETCH_HEAD
+
+          cd "$fixtures"
+          # Select the SDK that supports the pinned Roslyn toolset. UICatalog runs on .NET 10.
+          printf '%s\n' '{"sdk":{"version":"11.0.101","rollForward":"disable"}}' > global.json
+          # Match Terminal.Gui.Editor's assembly reference without versioning from shallow Git history.
+          dotnet build Terminal.Gui/Examples/UICatalog/UICatalog.csproj -c Debug -o "$fixtures/uicatalog" \
+            -p:DisableGitVersionTask=true -p:UpdateAssemblyInfo=false \
+            -p:WriteVersionInfoToBuildLog=false -p:GenerateGitVersionInformation=false \
+            -p:GeneratePackageOnBuild=false -p:Version=2.4.17 -p:AssemblyVersion=2.4.17.0
+
+          git init -q "$fixtures/tuirec-baseline"
+          git -C "$fixtures/tuirec-baseline" fetch --depth=1 https://github.com/tui-cs/tuirec.git "$TUIREC_BASELINE_REVISION"
+          git -C "$fixtures/tuirec-baseline" checkout --detach FETCH_HEAD
+          cd "$fixtures/tuirec-baseline"
+          go build -o "$fixtures/tuirec-without-kitty-reply" ./cmd/tuirec
+
+          test -s "$fixtures/uicatalog/UICatalog.dll"
+          test -x "$fixtures/tuirec-without-kitty-reply"
+          echo "TUIREC_UICATALOG_DLL=$fixtures/uicatalog/UICatalog.dll" >> "$GITHUB_ENV"
+          echo "TUIREC_WITHOUT_KITTY_REPLY=$fixtures/tuirec-without-kitty-reply" >> "$GITHUB_ENV"
 
       - name: Integration tests
         run: go test -tags integration ./...

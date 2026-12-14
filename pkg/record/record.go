@@ -220,10 +220,8 @@ func Run(parent context.Context, config Config) (Result, error) {
 		ptyReader = newKittyInterceptor(session, session)
 	}
 
-	// Always intercept DA1/DA2 and geometry queries to advertise sixel
-	// capability and report the screen/cell size (computed/calibrated above).
-	// This lets recorded apps detect sixel support, lay out their UI, and emit
-	// DCS payloads.
+	// Answer graphics and geometry queries independently of Kitty keyboard
+	// mode so apps can select a graphics protocol and lay out their UI.
 	ptyReader = newSixelInterceptor(ptyReader, session, cols, rows, cellW, cellH)
 
 	// Wrap the recorder with a synchronized writer when pointer injection is
@@ -258,7 +256,7 @@ func Run(parent context.Context, config Config) (Result, error) {
 	}
 
 	if source != sourcePlayer {
-		<-playerDone
+		<-playerDone //nolint:errcheck // Wait for cleanup after the recording result has been selected.
 	}
 
 	if err := castRecorder.Close(); err != nil && runErr == nil {
