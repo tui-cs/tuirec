@@ -256,7 +256,7 @@ func Run(parent context.Context, config Config) (Result, error) {
 	}
 
 	if source != sourcePlayer {
-		<-playerDone
+		<-playerDone //nolint:errcheck // Wait for cleanup after the recording result has been selected.
 	}
 
 	if err := castRecorder.Close(); err != nil && runErr == nil {
